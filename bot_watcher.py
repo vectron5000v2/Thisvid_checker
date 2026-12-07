@@ -9,6 +9,7 @@ import requests
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = os.environ["CHAT_ID"]
+EVENT_NAME = os.environ.get("EVENT_NAME", "")
 
 URL = "https://thisvid.com/signup/"
 CLOSED_PHRASE = "New member sign-up is currently closed"
@@ -70,17 +71,20 @@ def main() -> None:
 
     resp = requests.get(URL, headers=HEADERS, timeout=20)
     if resp.status_code != 200:
-        print(f"[{time.strftime('%H:%M:%S')}] HTTP {resp.status_code}")
+        msg = f"[{time.strftime('%H:%M:%S')}] HTTP {resp.status_code}"
+        print(msg)
+        if EVENT_NAME == "workflow_dispatch":
+            send_telegram(f"Ручная проверка с GitHub: {msg}")
         return
 
     closed_present, form_detected, current_hash = extract_page_state(resp.text)
+    status_line = f"Закрыто: {closed_present}, форма: {form_detected}"
 
     if last_hash is None:
         last_hash = current_hash
-        print(
-            f"[{time.strftime('%H:%M:%S')}] Базовый снимок снят. "
-            f"Закрыто: {closed_present}, форма: {form_detected}"
-        )
+        print(f"[{time.strftime('%H:%M:%S')}] Базовый снимок снят. {status_line}")
+        if EVENT_NAME == "workflow_dispatch":
+            send_telegram(f"Ручная проверка с GitHub: снят базовый снимок ({status_line}).")
     elif current_hash != last_hash:
         last_hash = current_hash
         if (not closed_present or form_detected) and not alerted_open:
@@ -95,10 +99,16 @@ def main() -> None:
         elif closed_present and not form_detected:
             alerted_open = False
             print(f"[{time.strftime('%H:%M:%S')}] Страница обновилась, но регистрация закрыта.")
+            if EVENT_NAME == "workflow_dispatch":
+                send_telegram(f"Ручная проверка с GitHub: страница обновилась, но закрыта ({status_line}).")
         else:
             print(f"[{time.strftime('%H:%M:%S')}] Небольшое изменение разметки без признаков открытия.")
+            if EVENT_NAME == "workflow_dispatch":
+                send_telegram(f"Ручная проверка с GitHub: мелкое изменение разметки ({status_line}).")
     else:
         print(f"[{time.strftime('%H:%M:%S')}] Без изменений.")
+        if EVENT_NAME == "workflow_dispatch":
+            send_telegram(f"Ручная проверка с GitHub: без изменений ({status_line}).")
 
     save_state({"last_hash": last_hash, "alerted_open": alerted_open})
 
